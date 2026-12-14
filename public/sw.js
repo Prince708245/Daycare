@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dayring-shell-v1';
+const CACHE_NAME = 'dayring-shell-v2';
 
 const PRECACHE_URLS = [
   './',
@@ -15,7 +15,15 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then((cache) =>
+        Promise.allSettled(
+          PRECACHE_URLS.map((url) =>
+            fetch(url).then((res) => {
+              if (res && res.ok) return cache.put(url, res);
+            })
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
