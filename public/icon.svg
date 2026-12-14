@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="30%" cy="22%" r="85%">
+      <stop offset="0%" stop-color="#1b2238" />
+      <stop offset="55%" stop-color="#0f1320" />
+      <stop offset="100%" stop-color="#080a11" />
+    </radialGradient>
+    <linearGradient id="glassRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.22)" />
+      <stop offset="50%" stop-color="rgba(255,255,255,0.06)" />
+      <stop offset="100%" stop-color="rgba(255,255,255,0.14)" />
+    </linearGradient>
+    <linearGradient id="health" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ade80" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <linearGradient id="wealth" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fcd34d" />
+      <stop offset="100%" stop-color="#eab308" />
+    </linearGradient>
+    <linearGradient id="wise" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c4b5fd" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+    <linearGradient id="misc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fda4af" />
+      <stop offset="100%" stop-color="#f43f5e" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="114" fill="url(#bg)" />
+  <rect x="6" y="6" width="500" height="500" rx="108" stroke="rgba(255,255,255,0.1)" stroke-width="2" />
+
+  <!-- Frosted glass base ring -->
+  <circle cx="256" cy="256" r="154" stroke="rgba(255,255,255,0.09)" stroke-width="44" />
+  <circle cx="256" cy="256" r="176" stroke="url(#glassRing)" stroke-width="2" />
+  <circle cx="256" cy="256" r="132" stroke="rgba(255,255,255,0.08)" stroke-width="2" />
+
+  <!-- Sector arcs (Health green, Wealth gold, Wise purple, Misc red) -->
+  <!-- Health: -65deg to 15deg -->
+  <path d="M 321.1 116.4 A 154 154 0 0 1 404.8 295.9" stroke="url(#health)" stroke-width="38" stroke-linecap="round" />
+  <!-- Wealth: 35deg to 135deg -->
+  <path d="M 382.1 344.3 A 154 154 0 0 1 147.1 364.9" stroke="url(#wealth)" stroke-width="38" stroke-linecap="round" />
+  <!-- Wise: 158deg to 228deg -->
+  <path d="M 113.2 313.7 A 154 154 0 0 1 152.9 141.6" stroke="url(#wise)" stroke-width="38" stroke-linecap="round" />
+  <!-- Misc: 248deg to 275deg -->
+  <path d="M 198.3 113.2 A 154 154 0 0 1 269.4 102.6" stroke="url(#misc)" stroke-width="38" stroke-linecap="round" />
+
+  <!-- Center specular glass disc & live needle -->
+  <circle cx="256" cy="256" r="88" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.14)" stroke-width="2" />
+  <line x1="256" y1="256" x2="256" y2="122" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.9" />
+  <circle cx="256" cy="256" r="10" fill="#ffffff" />
+</svg>

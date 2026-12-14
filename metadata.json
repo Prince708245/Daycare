@@ -1,0 +1,6 @@
+{
+  "name": "Dayring",
+  "description": "A minimal, offline-first daily time tracker with a 24-hour liquid-glass clock dial.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
