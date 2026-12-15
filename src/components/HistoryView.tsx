@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Calendar, ChevronLeft, ChevronRight, Award } from 'lucide-react';
 import {
@@ -61,23 +61,24 @@ const SectorDonut: React.FC<DonutChartProps> = ({ totals, dayWindowMin }) => {
           strokeWidth="16"
           className="stroke-slate-900/[0.08] dark:stroke-white/[0.09]"
         />
-        {slices.map((slice) =>
-          slice.value > 0 ? (
-            <motion.circle
-              key={slice.id}
-              cx="80"
-              cy="80"
-              r={r}
-              fill="none"
-              stroke={slice.color}
-              strokeWidth="16"
-              strokeDasharray={`${slice.len} ${circ}`}
-              initial={false}
-              animate={{ strokeDashoffset: slice.offset }}
-              transition={{ type: 'spring', stiffness: 170, damping: 24 }}
-            />
-          ) : null
-        )}
+        {slices.map((slice) => (
+          <circle
+            key={slice.id}
+            cx="80"
+            cy="80"
+            r={r}
+            fill="none"
+            stroke={slice.color}
+            strokeWidth="16"
+            strokeDasharray={`${slice.len} ${circ}`}
+            strokeDashoffset={slice.offset}
+            style={{
+              opacity: slice.value > 0 ? 1 : 0,
+              transition:
+                'stroke-dasharray 360ms cubic-bezier(0.16, 1, 0.3, 1), stroke-dashoffset 360ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease',
+            }}
+          />
+        ))}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <span className="text-[11px] text-slate-500 dark:text-slate-400">Total</span>
@@ -193,6 +194,20 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     }
   );
   const [inspectedDay, setInspectedDay] = useState<string>(todayKey);
+  const prevTodayRef = useRef<string>(todayKey);
+
+  // Follow midnight rollover if the user was viewing "today"
+  useEffect(() => {
+    const prev = prevTodayRef.current;
+    if (prev !== todayKey) {
+      prevTodayRef.current = todayKey;
+      setSelectedDate((cur) => (cur === prev ? todayKey : cur));
+      setWeekAnchor((cur) => (cur === prev ? todayKey : cur));
+      setInspectedDay((cur) => (cur === prev ? todayKey : cur));
+      const dt = parseDateKey(todayKey);
+      setMonthCursor({ year: dt.getFullYear(), month: dt.getMonth() });
+    }
+  }, [todayKey]);
 
   const dayWindowMin = Math.max(1, settings.dayEndMin - settings.dayStartMin);
 
@@ -237,11 +252,18 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     return { perDay, sectorSums, maxMin, totalWeekMin, activeDaysCount };
   }, [weekKeys, days, dayWindowMin]);
 
+  const activeWeekDay = weekKeys.includes(inspectedDay)
+    ? inspectedDay
+    : weekKeys[0];
+
   // Monthly computed
   const monthKeys = useMemo(
     () => getMonthDateKeys(monthCursor.year, monthCursor.month),
     [monthCursor]
   );
+  const activeMonthDay = monthKeys.includes(inspectedDay)
+    ? inspectedDay
+    : monthKeys[0];
   const monthLabel = useMemo(() => {
     const dt = new Date(monthCursor.year, monthCursor.month, 1, 12);
     return dt.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
@@ -521,7 +543,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
               <div className="grid grid-cols-7 gap-2 items-end h-[184px] pt-2">
                 {weekData.perDay.map((day) => {
-                  const isSelected = inspectedDay === day.key;
+                  const isSelected = activeWeekDay === day.key;
                   const isToday = day.key === todayKey;
                   return (
                     <button
@@ -534,7 +556,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                         {day.totalMin > 0 ? formatDuration(day.totalMin, false) : '–'}
                       </span>
                       <div
-                        className={`w-full max-w-[34px] flex-1 rounded-xl overflow-hidden flex flex-col-reverse bg-slate-900/[0.07] dark:bg-white/[0.07] transition-all ${
+                        className={`w-full max-w-[34px] flex-1 rounded-xl overflow-hidden flex flex-col-reverse bg-slate-900/[0.07] dark:bg-white/[0.07] transition-transform duration-150 ${
                           isSelected
                             ? 'ring-2 ring-slate-900/70 dark:ring-white/80 scale-[1.03]'
                             : 'group-hover:brightness-110'
@@ -544,13 +566,13 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                           const hPct = (day.totals[id] / weekData.maxMin) * 100;
                           if (hPct <= 0) return null;
                           return (
-                            <motion.div
+                            <div
                               key={id}
-                              initial={false}
-                              animate={{ height: `${hPct}%` }}
-                              transition={{ type: 'spring', stiffness: 200, damping: 26 }}
-                              style={{ backgroundColor: SECTORS[id].color }}
-                              className="w-full"
+                              style={{
+                                height: `${hPct}%`,
+                                backgroundColor: SECTORS[id].color,
+                              }}
+                              className="w-full transition-[height] duration-300 ease-out"
                             />
                           );
                         })}
@@ -602,17 +624,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
             {/* Tapped day details & notes */}
             <DayDetailCard
-              dateKey={weekKeys.includes(inspectedDay) ? inspectedDay : weekKeys[0]}
-              segments={
-                days[weekKeys.includes(inspectedDay) ? inspectedDay : weekKeys[0]] ??
-                []
-              }
+              dateKey={activeWeekDay}
+              segments={days[activeWeekDay] ?? []}
               settings={settings}
-              onJumpToDaily={() =>
-                openDateInDaily(
-                  weekKeys.includes(inspectedDay) ? inspectedDay : weekKeys[0]
-                )
-              }
+              onJumpToDaily={() => openDateInDaily(activeWeekDay)}
             />
           </div>
         </div>
@@ -665,7 +680,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               <div className="overflow-x-auto no-scrollbar pb-1">
                 <div className="flex items-end gap-1.5 h-[168px] min-w-[420px]">
                   {monthData.perDay.map((day) => {
-                    const isSelected = inspectedDay === day.key;
+                    const isSelected = activeMonthDay === day.key;
                     const showNum =
                       day.dayNum === 1 ||
                       day.dayNum % 5 === 0 ||
@@ -752,20 +767,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
             {/* Inspected month day detail */}
             <DayDetailCard
-              dateKey={
-                monthKeys.includes(inspectedDay) ? inspectedDay : monthKeys[0]
-              }
-              segments={
-                days[
-                  monthKeys.includes(inspectedDay) ? inspectedDay : monthKeys[0]
-                ] ?? []
-              }
+              dateKey={activeMonthDay}
+              segments={days[activeMonthDay] ?? []}
               settings={settings}
-              onJumpToDaily={() =>
-                openDateInDaily(
-                  monthKeys.includes(inspectedDay) ? inspectedDay : monthKeys[0]
-                )
-              }
+              onJumpToDaily={() => openDateInDaily(activeMonthDay)}
             />
           </div>
         </div>

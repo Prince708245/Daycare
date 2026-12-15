@@ -23,11 +23,11 @@ export const PresetsSheet: React.FC<PresetsSheetProps> = ({
   onSavePreset,
   onDeletePreset,
 }) => {
-  const [presetName, setPresetName] = useState('Regular Routine');
+  const [presetName, setPresetName] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setPresetName('Regular Routine');
+    setPresetName('');
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -159,7 +159,7 @@ export const PresetsSheet: React.FC<PresetsSheetProps> = ({
                   maxLength={36}
                   value={presetName}
                   onChange={(e) => setPresetName(e.target.value)}
-                  placeholder="Preset name"
+                  placeholder="e.g. Workday, Weekend"
                   className="flex-1 min-w-0 min-h-[44px] rounded-2xl bg-white/80 dark:bg-slate-950/55 border border-slate-900/10 dark:border-white/10 px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400/35"
                 />
                 <button

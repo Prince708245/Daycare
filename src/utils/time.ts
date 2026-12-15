@@ -1,8 +1,10 @@
 import { ActivitySegment, SectorId, TimeFormat } from '../types';
 
 export const MINUTES_PER_DAY = 1440;
+export const MAX_MINUTE = 1439;
 export const SNAP_MINUTES = 15;
 export const MIN_BLOCK_MINUTES = 15;
+export const MIN_EDIT_MINUTES = 5;
 
 /** Format local Date as YYYY-MM-DD */
 export function toDateKey(date: Date): string {
@@ -46,14 +48,14 @@ export function formatDateFull(key: string): string {
 }
 
 /** Clamp a minute value into [lo, hi] */
-export function clampMin(min: number, lo = 0, hi = MINUTES_PER_DAY): number {
+export function clampMin(min: number, lo = 0, hi = MAX_MINUTE): number {
   return Math.max(lo, Math.min(hi, Math.round(min)));
 }
 
 /** Snap minutes to nearest step increment (preserving 1439 at day end) */
 export function snapMinutes(min: number, step = SNAP_MINUTES): number {
-  if (min >= 1436) return 1439;
-  return clampMin(Math.round(min / step) * step, 0, 1439);
+  if (min >= 1436) return MAX_MINUTE;
+  return clampMin(Math.round(min / step) * step, 0, MAX_MINUTE);
 }
 
 /** Format minutes from midnight to "8:30 AM" or "08:30" */
@@ -106,7 +108,7 @@ export function formatDuration(mins: number, padMinutes = true): string {
 
 /** Convert minutes from midnight [0, 1439] to <input type="time"> string "HH:MM" */
 export function minutesToTimeInput(min: number): string {
-  const clamped = Math.max(0, Math.min(1439, Math.round(min)));
+  const clamped = Math.max(0, Math.min(MAX_MINUTE, Math.round(min)));
   const h = Math.floor(clamped / 60);
   const m = clamped % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -125,8 +127,31 @@ export function timeInputToMinutes(val: string): number | null {
 }
 
 /** Sort segments chronologically */
-export function sortSegments(segments: ActivitySegment[]): ActivitySegment[] {
-  return [...segments].sort((a, b) => a.startMin - b.startMin);
+export function sortSegments<T extends { startMin: number; endMin: number }>(
+  segments: T[]
+): T[] {
+  return [...segments].sort((a, b) =>
+    a.startMin !== b.startMin ? a.startMin - b.startMin : a.endMin - b.endMin
+  );
+}
+
+/**
+ * Guarantee strictly sorted, non-overlapping time blocks.
+ * Any block whose start overlaps a prior accepted block is dropped.
+ */
+export function removeOverlaps<T extends { startMin: number; endMin: number }>(
+  items: T[]
+): T[] {
+  const sorted = sortSegments(items);
+  const clean: T[] = [];
+  let cursor = -1;
+  for (const item of sorted) {
+    if (item.endMin <= item.startMin) continue;
+    if (item.startMin < cursor) continue;
+    clean.push(item);
+    cursor = item.endMin;
+  }
+  return clean;
 }
 
 /** Check whether [startMin, endMin) overlaps any existing segment (optionally ignoring one id) */
@@ -145,96 +170,155 @@ export function findOverlap(
   return null;
 }
 
-/** Return free non-overlapping gaps inside [dayStartMin, dayEndMin], ignoring an optional segment ID */
+/** Return free non-overlapping gaps inside [windowStart, windowEnd], ignoring an optional segment ID */
 export function getFreeGaps(
   segments: ActivitySegment[],
-  dayStartMin: number,
-  dayEndMin: number,
+  windowStart: number,
+  windowEnd: number,
   ignoreId?: string
 ): { startMin: number; endMin: number }[] {
+  const safeStart = clampMin(windowStart, 0, MAX_MINUTE);
+  const safeEnd = clampMin(windowEnd, safeStart, MAX_MINUTE);
   const sorted = sortSegments(
     ignoreId ? segments.filter((s) => s.id !== ignoreId) : segments
   );
   const gaps: { startMin: number; endMin: number }[] = [];
-  let cursor = dayStartMin;
+  let cursor = safeStart;
 
   for (const seg of sorted) {
-    if (seg.endMin <= dayStartMin) continue;
-    if (seg.startMin >= dayEndMin) break;
+    if (seg.endMin <= safeStart) continue;
+    if (seg.startMin >= safeEnd) break;
     if (seg.startMin > cursor) {
-      gaps.push({ startMin: cursor, endMin: Math.min(seg.startMin, dayEndMin) });
+      gaps.push({ startMin: cursor, endMin: Math.min(seg.startMin, safeEnd) });
     }
     cursor = Math.max(cursor, seg.endMin);
   }
 
-  if (cursor < dayEndMin) {
-    gaps.push({ startMin: cursor, endMin: dayEndMin });
+  if (cursor < safeEnd) {
+    gaps.push({ startMin: cursor, endMin: safeEnd });
   }
   return gaps;
 }
 
 /**
- * Find the closest non-overlapping placement for a block of `durationMin` near `desiredStartMin`.
- * Used for buttery drag-and-drop placement & drag-to-move rescheduling on the timetable.
+ * Drop placement strictly inside the free gap under `pointerMin`.
+ * Never jumps across occupied blocks into a distant gap.
+ * Returns `null` if the pointer is over an occupied block or a gap smaller than `MIN_BLOCK_MINUTES`.
  */
-export function findBestDropSlot(
+export function findDropSlotAtPointer(
+  segments: ActivitySegment[],
+  pointerMin: number,
+  durationMin: number,
+  windowStart: number,
+  windowEnd: number
+): { startMin: number; endMin: number } | null {
+  const safeStart = clampMin(windowStart, 0, MAX_MINUTE);
+  const safeEnd = clampMin(windowEnd, safeStart, MAX_MINUTE);
+  if (pointerMin < safeStart - 15 || pointerMin > safeEnd + 15) {
+    return null;
+  }
+
+  const clampedPointer = Math.max(safeStart, Math.min(safeEnd, pointerMin));
+  const gaps = getFreeGaps(segments, safeStart, safeEnd);
+
+  // Locate the exact gap containing the pointer
+  const gap = gaps.find(
+    (g) => clampedPointer >= g.startMin && clampedPointer <= g.endMin
+  );
+  if (!gap) return null;
+
+  const gapLen = gap.endMin - gap.startMin;
+  if (gapLen < MIN_BLOCK_MINUTES) return null;
+
+  // If gap is smaller than preferred duration, shrink cleanly to fit this gap
+  if (gapLen <= durationMin) {
+    return { startMin: gap.startMin, endMin: gap.endMin };
+  }
+
+  // Otherwise center around pointer, snapped to 15m and strictly clamped inside this gap
+  const rawDesiredStart = clampedPointer - durationMin / 2;
+  const snappedStart = snapMinutes(rawDesiredStart, SNAP_MINUTES);
+  const maxStart = gap.endMin - durationMin;
+
+  // Avoid ugly 10:59 PM - 11:59 PM when ending at MAX_MINUTE (1439): align to 11:00 PM (1380)
+  if (
+    gap.endMin === MAX_MINUTE &&
+    durationMin === 60 &&
+    snappedStart >= 1380 &&
+    gap.startMin <= 1380
+  ) {
+    return { startMin: 1380, endMin: MAX_MINUTE };
+  }
+
+  const startMin = clampMin(snappedStart, gap.startMin, maxStart);
+  const endMin = Math.min(gap.endMin, startMin + durationMin);
+
+  if (endMin - startMin < MIN_BLOCK_MINUTES) return null;
+  return { startMin, endMin };
+}
+
+/**
+ * Move placement for dragging an existing block of `durationMin`.
+ * Only accepts gaps that can hold the full `durationMin` without overlapping any other segment.
+ * Prefers the gap directly under the pointer; if pointer is over a small occupied block,
+ * holds steady rather than jumping erratically across the day unless a valid gap is adjacent.
+ */
+export function findMoveSlotAtPointer(
   segments: ActivitySegment[],
   desiredStartMin: number,
+  pointerMin: number,
   durationMin: number,
-  dayStartMin: number,
-  dayEndMin: number,
-  ignoreId?: string,
-  allowShrink = true
+  windowStart: number,
+  windowEnd: number,
+  movingId: string
 ): { startMin: number; endMin: number } | null {
-  const gaps = getFreeGaps(segments, dayStartMin, dayEndMin, ignoreId);
+  const safeStart = clampMin(windowStart, 0, MAX_MINUTE);
+  const safeEnd = clampMin(windowEnd, safeStart, MAX_MINUTE);
+  const gaps = getFreeGaps(segments, safeStart, safeEnd, movingId);
   if (gaps.length === 0) return null;
 
-  const targetStart = clampMin(desiredStartMin, dayStartMin, dayEndMin - 5);
+  const clampedPointer = Math.max(safeStart, Math.min(safeEnd, pointerMin));
 
-  // First try to fit full duration in the gap closest to targetStart
-  let bestFull: { startMin: number; endMin: number; dist: number } | null = null;
-  for (const gap of gaps) {
-    const gapLen = gap.endMin - gap.startMin;
-    if (gapLen >= durationMin) {
-      const clampedStart = clampMin(
-        targetStart,
-        gap.startMin,
-        gap.endMin - durationMin
-      );
-      const dist = Math.abs(clampedStart - targetStart);
-      if (!bestFull || dist < bestFull.dist) {
-        bestFull = {
-          startMin: clampedStart,
-          endMin: clampedStart + durationMin,
-          dist,
-        };
-      }
-    }
-  }
-  if (bestFull) {
-    return { startMin: bestFull.startMin, endMin: bestFull.endMin };
+  // 1. Check the exact gap containing the pointer first
+  const directGap = gaps.find(
+    (g) =>
+      clampedPointer >= g.startMin &&
+      clampedPointer <= g.endMin &&
+      g.endMin - g.startMin >= durationMin
+  );
+  if (directGap) {
+    const startMin = clampMin(
+      desiredStartMin,
+      directGap.startMin,
+      directGap.endMin - durationMin
+    );
+    return { startMin, endMin: startMin + durationMin };
   }
 
-  if (!allowShrink) return null;
-
-  // Otherwise shrink gently to fit the closest gap that is at least 15m (or 5m)
-  let bestShrunk: { startMin: number; endMin: number; dist: number } | null = null;
+  // 2. If the pointer is slightly past a boundary or over a thin neighbor,
+  // allow snapping to the closest fitting gap only if within half a block height of its edge
+  const snapTolerance = Math.max(30, durationMin * 0.6);
+  let best: { startMin: number; endMin: number; dist: number } | null = null;
   for (const gap of gaps) {
-    const gapLen = gap.endMin - gap.startMin;
-    if (gapLen < 5) continue;
-    const dist =
-      targetStart < gap.startMin
-        ? gap.startMin - targetStart
-        : targetStart > gap.endMin
-        ? targetStart - gap.endMin
+    if (gap.endMin - gap.startMin < durationMin) continue;
+    const edgeDist =
+      clampedPointer < gap.startMin
+        ? gap.startMin - clampedPointer
+        : clampedPointer > gap.endMin
+        ? clampedPointer - gap.endMin
         : 0;
-    if (!bestShrunk || dist < bestShrunk.dist) {
-      bestShrunk = { startMin: gap.startMin, endMin: gap.endMin, dist };
+    if (edgeDist > snapTolerance) continue;
+    const startMin = clampMin(
+      desiredStartMin,
+      gap.startMin,
+      gap.endMin - durationMin
+    );
+    if (!best || edgeDist < best.dist) {
+      best = { startMin, endMin: startMin + durationMin, dist: edgeDist };
     }
   }
-  return bestShrunk
-    ? { startMin: bestShrunk.startMin, endMin: bestShrunk.endMin }
-    : null;
+
+  return best ? { startMin: best.startMin, endMin: best.endMin } : null;
 }
 
 /** Find immediate neighbor bounds for resizing a segment cleanly without overlap */
@@ -247,55 +331,26 @@ export function getResizeBounds(
   const sorted = sortSegments(segments);
   const idx = sorted.findIndex((s) => s.id === segmentId);
   if (idx === -1) {
-    return { minStart: dayStartMin, maxEnd: dayEndMin };
+    return {
+      minStart: clampMin(dayStartMin, 0, MAX_MINUTE),
+      maxEnd: clampMin(dayEndMin, 0, MAX_MINUTE),
+    };
   }
+  const current = sorted[idx];
   const prev = idx > 0 ? sorted[idx - 1] : null;
   const next = idx < sorted.length - 1 ? sorted[idx + 1] : null;
+
+  const rawMinStart = prev
+    ? Math.max(0, prev.endMin)
+    : Math.min(dayStartMin, current.startMin);
+  const rawMaxEnd = next
+    ? Math.min(MAX_MINUTE, next.startMin)
+    : Math.max(dayEndMin, current.endMin);
+
   return {
-    minStart: prev ? Math.max(0, prev.endMin) : Math.min(dayStartMin, sorted[idx].startMin),
-    maxEnd: next ? Math.min(1439, next.startMin) : Math.max(dayEndMin, sorted[idx].endMin),
+    minStart: clampMin(Math.min(rawMinStart, current.startMin), 0, MAX_MINUTE),
+    maxEnd: clampMin(Math.max(rawMaxEnd, current.endMin), 0, MAX_MINUTE),
   };
-}
-
-/**
- * Determine the next open slot for quick-tap adding a block of `preferredDuration`.
- */
-export function getNextAvailableSlot(
-  segments: ActivitySegment[],
-  dayStartMin: number,
-  dayEndMin: number,
-  preferredDuration = 60
-): { startMin: number; endMin: number } | null {
-  const sorted = sortSegments(segments);
-  const MIN_SLOT = 5;
-
-  if (sorted.length === 0) {
-    if (dayEndMin - dayStartMin < MIN_SLOT) return null;
-    return {
-      startMin: dayStartMin,
-      endMin: Math.min(dayEndMin, dayStartMin + preferredDuration),
-    };
-  }
-
-  const last = sorted[sorted.length - 1];
-  const afterLastStart = Math.max(dayStartMin, last.endMin);
-  if (dayEndMin - afterLastStart >= MIN_SLOT) {
-    return {
-      startMin: afterLastStart,
-      endMin: Math.min(dayEndMin, afterLastStart + preferredDuration),
-    };
-  }
-
-  const gaps = getFreeGaps(sorted, dayStartMin, dayEndMin);
-  for (const gap of gaps) {
-    if (gap.endMin - gap.startMin >= MIN_SLOT) {
-      return {
-        startMin: gap.startMin,
-        endMin: Math.min(gap.endMin, gap.startMin + preferredDuration),
-      };
-    }
-  }
-  return null;
 }
 
 /** Compute per-sector totals in minutes for a day's segments */

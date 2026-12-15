@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dayring-shell-v2';
+const CACHE_NAME = 'dayring-shell-v3';
 
 const PRECACHE_URLS = [
   './',
@@ -62,13 +62,15 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() =>
-          caches.match('./index.html').then((cached) => cached || caches.match('./'))
+          caches
+            .match('./index.html')
+            .then((cached) => cached || caches.match('./') || new Response('', { status: 503 }))
         )
     );
     return;
   }
 
-  // Static assets: cache first, update cache in background
+  // Static assets: cache first, update cache in background, never resolve to undefined
   event.respondWith(
     caches.match(request).then((cached) => {
       const fetchPromise = fetch(request)
@@ -79,7 +81,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(() => cached || new Response('', { status: 504 }));
 
       return cached || fetchPromise;
     })

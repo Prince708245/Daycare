@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Download,
@@ -47,6 +47,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [windowError, setWindowError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmResetOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmResetOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmResetOpen]);
 
   const handleDayStartChange = (val: string) => {
     const mins = timeInputToMinutes(val);
@@ -142,8 +151,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <motion.section
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-            transition={{ duration: 0.2 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: 0.18 }}
             className="liquid-glass rounded-[24px] p-4 flex items-center justify-between gap-3"
           >
             <div className="flex items-center gap-3 min-w-0">
@@ -156,7 +165,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Install: Safari &gt; Share &gt; Add to Home Screen
+                  {isInstallable
+                    ? 'Install Dayring on your home screen'
+                    : 'Install: Safari > Share > Add to Home Screen'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Opens full-screen offline like a native app.
@@ -481,6 +492,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => {
                     onResetAll();
+                    setWindowError(null);
                     setConfirmResetOpen(false);
                     onNotify('All data cleared');
                   }}

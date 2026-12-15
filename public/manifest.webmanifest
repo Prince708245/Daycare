@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Dayring",
   "short_name": "Dayring",
-  "description": "A minimal, offline-first daily time tracker with a 24-hour liquid-glass clock dial.",
+  "description": "A simple, offline-first drag-and-drop daily timetable maker.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

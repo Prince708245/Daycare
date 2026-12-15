@@ -9,7 +9,7 @@ import {
   SECTOR_ORDER,
   SectorId,
 } from '../types';
-import { clampMin, sortSegments } from './time';
+import { clampMin, MAX_MINUTE, MIN_EDIT_MINUTES, removeOverlaps } from './time';
 
 const STORAGE_KEY = 'dayring_store_v1';
 
@@ -41,9 +41,13 @@ function sanitizeSegment(raw: unknown): ActivitySegment | null {
   const r = raw as Record<string, unknown>;
   if (typeof r.id !== 'string' || !r.id.trim()) return null;
   if (!isValidSectorId(r.sectorId)) return null;
-  const startMin = typeof r.startMin === 'number' ? clampMin(r.startMin, 0, 1439) : NaN;
-  const endMin = typeof r.endMin === 'number' ? clampMin(r.endMin, 1, 1440) : NaN;
-  if (Number.isNaN(startMin) || Number.isNaN(endMin) || endMin <= startMin) return null;
+  const startMin =
+    typeof r.startMin === 'number' ? clampMin(r.startMin, 0, MAX_MINUTE - MIN_EDIT_MINUTES) : NaN;
+  const endMin =
+    typeof r.endMin === 'number' ? clampMin(r.endMin, MIN_EDIT_MINUTES, MAX_MINUTE) : NaN;
+  if (Number.isNaN(startMin) || Number.isNaN(endMin) || endMin - startMin < MIN_EDIT_MINUTES) {
+    return null;
+  }
   const note = typeof r.note === 'string' ? r.note.slice(0, 140) : '';
   return {
     id: r.id,
@@ -63,12 +67,12 @@ function sanitizeSettings(raw: unknown): AppSettings {
   const r = raw as Record<string, unknown>;
 
   if (typeof r.dayStartMin === 'number' && !Number.isNaN(r.dayStartMin)) {
-    base.dayStartMin = clampMin(r.dayStartMin, 0, 1430);
+    base.dayStartMin = clampMin(r.dayStartMin, 0, 1420);
   }
   if (typeof r.dayEndMin === 'number' && !Number.isNaN(r.dayEndMin)) {
-    base.dayEndMin = clampMin(r.dayEndMin, 10, 1439);
+    base.dayEndMin = clampMin(r.dayEndMin, 15, MAX_MINUTE);
   }
-  if (base.dayEndMin <= base.dayStartMin) {
+  if (base.dayEndMin <= base.dayStartMin + 14) {
     base.dayStartMin = DEFAULT_SETTINGS.dayStartMin;
     base.dayEndMin = DEFAULT_SETTINGS.dayEndMin;
   }
@@ -108,13 +112,18 @@ export function sanitizeStore(raw: unknown): DayringStore | null {
     for (const [dateKey, list] of Object.entries(rawDays)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue;
       if (!Array.isArray(list)) continue;
+      const seenIds = new Set<string>();
       const valid: ActivitySegment[] = [];
       for (const item of list) {
         const seg = sanitizeSegment(item);
-        if (seg) valid.push(seg);
+        if (seg && !seenIds.has(seg.id)) {
+          seenIds.add(seg.id);
+          valid.push(seg);
+        }
       }
-      if (valid.length > 0) {
-        days[dateKey] = sortSegments(valid);
+      const nonOverlapping = removeOverlaps(valid);
+      if (nonOverlapping.length > 0) {
+        days[dateKey] = nonOverlapping;
       }
     }
   }
@@ -133,10 +142,18 @@ export function sanitizeStore(raw: unknown): DayringStore | null {
         const b = rawBlock as Record<string, unknown>;
         if (!isValidSectorId(b.sectorId)) continue;
         const startMin =
-          typeof b.startMin === 'number' ? clampMin(b.startMin, 0, 1439) : NaN;
+          typeof b.startMin === 'number'
+            ? clampMin(b.startMin, 0, MAX_MINUTE - MIN_EDIT_MINUTES)
+            : NaN;
         const endMin =
-          typeof b.endMin === 'number' ? clampMin(b.endMin, 1, 1440) : NaN;
-        if (Number.isNaN(startMin) || Number.isNaN(endMin) || endMin <= startMin) {
+          typeof b.endMin === 'number'
+            ? clampMin(b.endMin, MIN_EDIT_MINUTES, MAX_MINUTE)
+            : NaN;
+        if (
+          Number.isNaN(startMin) ||
+          Number.isNaN(endMin) ||
+          endMin - startMin < MIN_EDIT_MINUTES
+        ) {
           continue;
         }
         blocks.push({
@@ -146,11 +163,12 @@ export function sanitizeStore(raw: unknown): DayringStore | null {
           note: typeof b.note === 'string' ? b.note.slice(0, 140) : '',
         });
       }
-      if (blocks.length > 0) {
+      const cleanBlocks = removeOverlaps(blocks);
+      if (cleanBlocks.length > 0) {
         presets.push({
           id: pr.id,
           name: pr.name.trim().slice(0, 36),
-          blocks: blocks.sort((a, b) => a.startMin - b.startMin),
+          blocks: cleanBlocks,
         });
       }
     }

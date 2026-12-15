@@ -1,5 +1,4 @@
-import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Layers } from 'lucide-react';
 import {
   ActivitySegment,
@@ -52,6 +51,17 @@ export const TodayView: React.FC<TodayViewProps> = ({
   );
   const [presetsOpen, setPresetsOpen] = useState(false);
 
+  // Close edit sheet if day rolls over at midnight or edited block disappears
+  useEffect(() => {
+    setEditingSegment(null);
+  }, [todayKey]);
+
+  useEffect(() => {
+    if (editingSegment && !segments.some((s) => s.id === editingSegment.id)) {
+      setEditingSegment(null);
+    }
+  }, [segments, editingSegment]);
+
   const sortedSegments = useMemo(() => sortSegments(segments), [segments]);
   const sectorTotals = useMemo(
     () => computeSectorTotals(sortedSegments),
@@ -83,10 +93,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <span className="hidden sm:inline text-xs font-medium text-slate-500 dark:text-slate-400 tnum whitespace-nowrap">
-            {formatDuration(totalLoggedMin, false)} ·{' '}
-            {formatDuration(freeRemainingMin, false)} free
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tnum whitespace-nowrap">
+            {formatDuration(totalLoggedMin, false)}
+            <span className="hidden sm:inline">
+              {' '}· {formatDuration(freeRemainingMin, false)} free
+            </span>
           </span>
           <button
             type="button"
@@ -103,16 +115,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
       <div className="liquid-glass rounded-[22px] px-4 py-3 space-y-2.5">
         <div className="h-2 w-full rounded-full overflow-hidden bg-slate-900/[0.07] dark:bg-white/[0.08] flex">
           {SECTOR_ORDER.map((id) => {
-            const pct = (sectorTotals[id] / dayWindowMin) * 100;
-            if (pct <= 0) return null;
+            const denom = Math.max(dayWindowMin, totalLoggedMin, 1);
+            const pct = (sectorTotals[id] / denom) * 100;
             return (
-              <motion.div
+              <div
                 key={id}
-                initial={false}
-                animate={{ width: `${pct}%` }}
-                transition={{ type: 'spring', stiffness: 200, damping: 26 }}
-                style={{ backgroundColor: SECTORS[id].color }}
-                className="h-full"
+                style={{
+                  width: `${pct}%`,
+                  backgroundColor: SECTORS[id].color,
+                }}
+                className="h-full transition-[width] duration-300 ease-out"
               />
             );
           })}

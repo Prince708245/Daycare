@@ -8,7 +8,15 @@ import {
   TabId,
 } from './types';
 import { createEmptyStore, loadStore, saveStore } from './utils/storage';
-import { createId, sortSegments } from './utils/time';
+import {
+  clampMin,
+  createId,
+  findOverlap,
+  MAX_MINUTE,
+  MIN_EDIT_MINUTES,
+  removeOverlaps,
+  sortSegments,
+} from './utils/time';
 import { useCurrentTime } from './hooks/useCurrentTime';
 import { TodayView } from './components/TodayView';
 import { HistoryView } from './components/HistoryView';
@@ -20,13 +28,27 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const { dateKey: todayKey, nowFloatMin } = useCurrentTime();
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [activeTab]);
 
   // Persist to localStorage on every store change
   useEffect(() => {
     saveStore(store);
   }, [store]);
+
+  // Clean up toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync dark/light class on <html> and update PWA theme-color meta
   useEffect(() => {
@@ -45,20 +67,30 @@ export default function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
-    }, 2400);
+    }, 2200);
   }, []);
 
   const todaySegments = store.days[todayKey] ?? [];
 
   const handleAddSegment = useCallback(
     (segment: ActivitySegment) => {
+      const startMin = clampMin(segment.startMin, 0, MAX_MINUTE - MIN_EDIT_MINUTES);
+      const endMin = clampMin(segment.endMin, MIN_EDIT_MINUTES, MAX_MINUTE);
+      if (endMin - startMin < MIN_EDIT_MINUTES) return;
+
       setStore((prev) => {
         const existing = prev.days[todayKey] ?? [];
+        if (findOverlap(existing, startMin, endMin)) {
+          return prev;
+        }
         return {
           ...prev,
           days: {
             ...prev.days,
-            [todayKey]: sortSegments([...existing, segment]),
+            [todayKey]: sortSegments([
+              ...existing,
+              { ...segment, startMin, endMin },
+            ]),
           },
         };
       });
@@ -68,10 +100,19 @@ export default function App() {
 
   const handleUpdateSegment = useCallback(
     (updated: ActivitySegment) => {
+      const startMin = clampMin(updated.startMin, 0, MAX_MINUTE - MIN_EDIT_MINUTES);
+      const endMin = clampMin(updated.endMin, MIN_EDIT_MINUTES, MAX_MINUTE);
+      if (endMin - startMin < MIN_EDIT_MINUTES) return;
+
       setStore((prev) => {
         const existing = prev.days[todayKey] ?? [];
+        if (findOverlap(existing, startMin, endMin, updated.id)) {
+          return prev;
+        }
         const nextList = sortSegments(
-          existing.map((item) => (item.id === updated.id ? updated : item))
+          existing.map((item) =>
+            item.id === updated.id ? { ...updated, startMin, endMin } : item
+          )
         );
         return {
           ...prev,
@@ -107,12 +148,12 @@ export default function App() {
 
   const handleApplyPreset = useCallback(
     (preset: RoutinePreset) => {
-      const cloned: ActivitySegment[] = sortSegments(
+      const cloned: ActivitySegment[] = removeOverlaps(
         preset.blocks.map((b) => ({
           id: createId(),
           sectorId: b.sectorId,
-          startMin: b.startMin,
-          endMin: b.endMin,
+          startMin: clampMin(b.startMin, 0, MAX_MINUTE - MIN_EDIT_MINUTES),
+          endMin: clampMin(b.endMin, MIN_EDIT_MINUTES, MAX_MINUTE),
           note: b.note,
         }))
       );
@@ -201,7 +242,10 @@ export default function App() {
   }, []);
 
   return (
-    <div className="h-[100dvh] w-full overflow-y-auto overflow-x-hidden no-scrollbar overscroll-none dayring-canvas text-slate-900 dark:text-slate-100 transition-colors duration-300">
+    <div
+      ref={scrollRef}
+      className="h-[100dvh] w-full overflow-y-auto overflow-x-hidden no-scrollbar overscroll-none dayring-canvas text-slate-900 dark:text-slate-100 transition-colors duration-300"
+    >
       {/* Main safe-area responsive container */}
       <main className="mx-auto w-full max-w-5xl px-4 sm:px-6 pt-safe pb-safe-content">
         <AnimatePresence mode="wait">

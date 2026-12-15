@@ -12,16 +12,6 @@ document.addEventListener('gesturestart', preventZoom, { passive: false });
 document.addEventListener('gesturechange', preventZoom, { passive: false });
 document.addEventListener('gestureend', preventZoom, { passive: false });
 
-document.addEventListener(
-  'touchmove',
-  (e: TouchEvent) => {
-    if (e.touches.length > 1) {
-      e.preventDefault();
-    }
-  },
-  { passive: false }
-);
-
 window.addEventListener(
   'wheel',
   (e: WheelEvent) => {
